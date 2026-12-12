@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json');
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/delivery_charge_helper.php';
 
 try {
     $user_id = (int)($_GET['user_id'] ?? 0);
@@ -21,7 +22,12 @@ try {
     $stmt->execute([$cart_item_id, $user_id]);
 
     if ($stmt->rowCount()) {
-        echo json_encode(['success' => true, 'message' => 'Item removed']);
+        $cartSummary = getCustomerCartPricingSummary($pdo, $user_id);
+        echo json_encode([
+            'success' => true,
+            'message' => 'Item removed',
+            'data' => ['summary' => $cartSummary]
+        ], JSON_UNESCAPED_UNICODE);
     } else {
         http_response_code(404);
         echo json_encode(['success' => false, 'message' => 'Item not found']);

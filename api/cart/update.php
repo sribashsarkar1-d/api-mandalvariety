@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json');
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/delivery_charge_helper.php';
 
 try {
     $rawInput = file_get_contents('php://input');
@@ -83,15 +84,18 @@ try {
     $stmt = $pdo->prepare("UPDATE cart_items SET quantity = ? WHERE id = ?");
     $stmt->execute([$quantity, $actualCartItemId]);
 
+    $cartSummary = getCustomerCartPricingSummary($pdo, $user_id);
+
     echo json_encode([
         'success' => true,
         'message' => 'Cart updated',
         'data' => [
             'cart_item_id' => $actualCartItemId,
             'quantity' => $quantity,
-            'available_stock' => $available_stock
+            'available_stock' => $available_stock,
+            'summary' => $cartSummary
         ]
-    ]);
+    ], JSON_UNESCAPED_UNICODE);
 
 } catch (Exception $e) {
     http_response_code(500);

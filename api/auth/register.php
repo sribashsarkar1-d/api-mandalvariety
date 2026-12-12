@@ -1,9 +1,16 @@
 <?php
 header('Content-Type: application/json');
 require_once __DIR__ . '/../config/database.php';
-require '../config/smtp.php';
+require_once __DIR__ . '/../config/smtp.php';
 
-$input = json_decode(file_get_contents('php://input'), true);
+$rawInput = file_get_contents('php://input');
+if (empty($rawInput) && php_sapi_name() === 'cli') {
+    $rawInput = file_get_contents('php://stdin');
+}
+$input = json_decode($rawInput, true);
+if (!is_array($input)) {
+    $input = !empty($_POST) ? $_POST : [];
+}
 $name = trim($input['name'] ?? '');
 $email = trim($input['email'] ?? '');
 $phone = trim($input['phone'] ?? '');
@@ -12,6 +19,19 @@ $password = $input['password'] ?? '';
 if (empty($name) || empty($email) || empty($phone) || empty($password)) {
     http_response_code(400);
     echo json_encode(['success' => false, 'message' => 'All fields required']);
+    exit;
+}
+
+// Validate Indian 10-digit mobile number (normalize optional leading +91 to preserve 10-digit DB format)
+if (strpos($phone, '+91') === 0) {
+    $phone = trim(substr($phone, 3));
+}
+if (!preg_match('/^[6-9][0-9]{9}$/', $phone)) {
+    http_response_code(400);
+    echo json_encode([
+        'success' => false,
+        'message' => 'Invalid Indian mobile number. Enter a valid 10-digit number starting with 6, 7, 8, or 9.'
+    ]);
     exit;
 }
 

@@ -679,9 +679,7 @@ $rawbt_html .= "</table>";
 $rawbt_html .= "<table style='border: none;'>";
 $rawbt_html .= "<tr><td>Subtotal:</td><td class='text-end'>" . number_format($itemsSubtotal, 2) . "</td></tr>";
 
-if ($deliveryCharge > 0) {
-    $rawbt_html .= "<tr><td>Delivery Charge:</td><td class='text-end'>" . number_format($deliveryCharge, 2) . "</td></tr>";
-}
+$rawbt_html .= "<tr><td>Delivery Charge:</td><td class='text-end'>" . ($deliveryCharge <= 0 ? 'FREE (0.00)' : number_format($deliveryCharge, 2)) . "</td></tr>";
 $rawbt_html .= "<tr><td class='fw-bold' style='font-size: 28px;'>Grand Total:</td><td class='text-end fw-bold' style='font-size: 28px;'>" . number_format($grandTotal, 2) . "</td></tr>";
 $rawbt_html .= "</table>";
 

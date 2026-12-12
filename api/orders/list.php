@@ -51,9 +51,21 @@ try {
         unset($item);
     }
 
-    // Explicitly add order_status to guarantee Flutter parses it
+    // Explicitly add order_status and normalized totals to guarantee consistent client parsing
     foreach ($orders as &$order) {
         $order['order_status'] = $order['status'] ?? 'pending';
+        $subtotal = (float)($order['total_amount'] ?? 0);
+        $deliveryCharge = (float)($order['delivery_charge'] ?? 0);
+        $taxAmount = (float)($order['tax_amount'] ?? 0);
+        $grandTotal = (float)($order['grand_total'] ?? 0);
+        if ($grandTotal <= 0 && $subtotal > 0) {
+            $grandTotal = $subtotal + $deliveryCharge + $taxAmount;
+        }
+        $order['subtotal'] = number_format($subtotal, 2, '.', '');
+        $order['total_amount'] = number_format($subtotal, 2, '.', '');
+        $order['delivery_charge'] = number_format($deliveryCharge, 2, '.', '');
+        $order['tax_amount'] = number_format($taxAmount, 2, '.', '');
+        $order['grand_total'] = number_format($grandTotal, 2, '.', '');
         $order['items'] = $itemsByOrder[$order['id']] ?? [];
     }
     unset($order);

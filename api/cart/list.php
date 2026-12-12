@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json');
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/delivery_charge_helper.php';
 
 try {
     $user_id = (int)($_GET['user_id'] ?? 0);
@@ -17,15 +18,14 @@ try {
     $cart = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$cart) {
+        $emptyPricing = calculateCustomerDeliveryCharge($pdo, $user_id, 0.0);
+        $emptyPricing['total_items'] = 0;
+        $emptyPricing['total'] = 0.0;
         echo json_encode([
             'success' => true,
             'data' => [
                 'items' => [],
-                'summary' => [
-                    'total_items' => 0,
-                    'subtotal' => 0,
-                    'total' => 0
-                ],
+                'summary' => $emptyPricing,
                 'has_stock_issues' => false
             ]
         ]);
@@ -112,19 +112,20 @@ try {
     }
     unset($item);
 
+    $summary = calculateCustomerDeliveryCharge($pdo, $user_id, $subtotal);
+    $summary['total_items'] = $total_items;
+    $summary['total'] = $summary['grand_total'];
+
     echo json_encode([
         'success' => true,
         'data' => [
             'cart_id' => (int)$cart['id'],
+            'user_id' => $user_id,
             'items' => $items,
-            'summary' => [
-                'total_items' => $total_items,
-                'subtotal' => round($subtotal, 2),
-                'total' => round($subtotal, 2)
-            ],
+            'summary' => $summary,
             'has_stock_issues' => $has_stock_issues
         ]
-    ], JSON_PRETTY_PRINT);
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
 
 } catch (Exception $e) {
     http_response_code(500);

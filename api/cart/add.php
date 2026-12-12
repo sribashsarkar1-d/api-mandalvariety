@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json; charset=UTF-8');
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../config/delivery_charge_helper.php';
 
 try {
     $rawInput = file_get_contents('php://input');
@@ -118,6 +119,8 @@ try {
         $cart_item_id = (int)$pdo->lastInsertId();
     }
 
+    $cartSummary = getCustomerCartPricingSummary($pdo, $user_id);
+
     echo json_encode([
         'success' => true,
         'message' => 'Added to cart!',
@@ -127,7 +130,8 @@ try {
             'product_id' => $product_id,
             'product' => $product,
             'quantity' => $new_qty,
-            'available_stock' => $available_stock
+            'available_stock' => $available_stock,
+            'summary' => $cartSummary
         ]
     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
 

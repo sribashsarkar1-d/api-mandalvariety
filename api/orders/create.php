@@ -2,6 +2,7 @@
 header('Content-Type: application/json; charset=UTF-8');
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/store_hours_helper.php';
+require_once __DIR__ . '/../config/delivery_charge_helper.php';
 
 $rawInput = file_get_contents('php://input');
 if (empty($rawInput) && php_sapi_name() === 'cli') {
@@ -45,8 +46,22 @@ if (!$storeStatus['is_open']) {
 }
 
 try {
-    // ── 1. Begin Database Transaction ───────────────────────────────────────────
+    // ── 1. Begin Database Transaction & Lock Customer Row ──────────────────────
+    // Locking the user row serializes concurrent order requests for the same customer,
+    // preventing race conditions from granting first-order free delivery more than once.
     $pdo->beginTransaction();
+
+    $stmtLockUser = $pdo->prepare("SELECT id FROM users WHERE id = ? FOR UPDATE");
+    $stmtLockUser->execute([$user_id]);
+    if (!$stmtLockUser->fetch(PDO::FETCH_ASSOC)) {
+        $pdo->rollBack();
+        http_response_code(404);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Customer account not found.'
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 
     // ── 2. Collect Items (From payload or from user's database cart) ───────────────
     $items_to_order = [];
@@ -234,13 +249,12 @@ try {
         ];
     }
 
-    // ── 7. Calculate Grand Total ────────────────────────────────────────────────
-    $delivery_charge = 10.00;
-    if (isset($input['delivery_charge']) && is_numeric($input['delivery_charge'])) {
-        $delivery_charge = (float)$input['delivery_charge'];
-    }
+    // ── 7. Calculate Delivery Charge & Grand Total (Server-Side Authoritative) ──
+    // Never trust delivery_charge or total_amount submitted by any frontend client.
+    $deliveryInfo = calculateCustomerDeliveryCharge($pdo, $user_id, $total_amount);
+    $delivery_charge = (float)$deliveryInfo['delivery_charge'];
     $tax_amount = 0.00;
-    $grand_total = $total_amount + $delivery_charge + $tax_amount;
+    $grand_total = round($total_amount + $delivery_charge + $tax_amount, 2);
 
     $order_number = 'NEX' . date('Ymd') . rand(1000, 9999);
     date_default_timezone_set('Asia/Kolkata');
@@ -388,9 +402,14 @@ echo json_encode([
     'data' => [
         'order_id' => (string)$order_id, 
         'order_number' => $order_number,
-        'grand_total' => round($grand_total, 2),
+        'subtotal' => round($total_amount, 2),
         'total_amount' => round($total_amount, 2),
         'delivery_charge' => round($delivery_charge, 2),
+        'grand_total' => round($grand_total, 2),
+        'is_first_order' => (bool)$deliveryInfo['is_first_order'],
+        'is_free_delivery' => (bool)$deliveryInfo['is_free_delivery'],
+        'delivery_rule' => $deliveryInfo['delivery_rule'],
+        'delivery_message' => $deliveryInfo['delivery_message'],
         'items' => array_map(function($item) {
             return [
                 'product_id' => $item['product_id'],

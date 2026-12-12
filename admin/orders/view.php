@@ -185,7 +185,10 @@ $notes = val($order, ['notes', 'order_note', 'customer_note'], 'N/A');
 $createdAt = !empty($order['created_at']) ? date('d M Y, h:i A', strtotime($order['created_at'])) : 'N/A';
 $updatedAt = !empty($order['updated_at']) ? date('d M Y, h:i A', strtotime($order['updated_at'])) : 'N/A';
 
-$deliveryCharge = isset($order['delivery_charge']) ? (float)$order['delivery_charge'] : 10.00;
+$deliveryCharge = isset($order['delivery_charge']) ? (float)$order['delivery_charge'] : 0.00;
+if ($itemsSubtotal <= 0 && isset($order['total_amount']) && (float)$order['total_amount'] > 0) {
+    $itemsSubtotal = (float)$order['total_amount'];
+}
 $grandTotal = isset($order['grand_total']) && (float)$order['grand_total'] > 0 
     ? (float)$order['grand_total'] 
     : ($itemsSubtotal + $deliveryCharge);
