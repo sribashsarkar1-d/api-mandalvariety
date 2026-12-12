@@ -492,41 +492,124 @@ class StoreManagementService
     }
 
     // ------------------------------------------------------------------
-    // STORE SETTINGS
+    // STORE SETTINGS (100% parity with admin/settings/index.php)
     // ------------------------------------------------------------------
-    public static function getSettings(PDO $conn): array
+    public static function getSettings(PDO $conn, string $baseUploadUrl = ''): array
     {
         $defaults = [
-            'store_name' => 'Mandal Variety',
-            'store_email' => 'admin@mandal-variety.com',
+            'store_name' => 'My E-commerce Store',
+            'store_email' => 'admin@example.com',
             'store_phone' => '',
             'store_whatsapp' => '',
             'store_address' => '',
             'store_city' => '',
-            'store_state' => 'West Bengal',
+            'store_state' => '',
+            'store_country' => 'India',
             'store_pincode' => '',
+            'store_currency' => 'INR',
             'currency_symbol' => '₹',
+            'timezone' => 'Asia/Kolkata',
             'tax_percent' => '0',
-            'shipping_charge' => '10',
+            'shipping_charge' => '0',
             'free_shipping_min_amount' => '0',
             'cod_enabled' => '1',
             'razorpay_enabled' => '0',
+            'razorpay_key_id' => '',
+            'razorpay_key_secret' => '',
+            'paypal_enabled' => '0',
+            'paypal_client_id' => '',
+            'paypal_secret' => '',
+            'order_auto_confirm' => '0',
+            'allow_guest_checkout' => '1',
             'low_stock_limit' => '5',
             'maintenance_mode' => '0',
             'maintenance_message' => 'We are improving our store. Please check back soon.',
+            'seo_meta_title' => '',
+            'seo_meta_keywords' => '',
+            'seo_meta_description' => '',
+            'seo_og_image' => '',
+            'smtp_host' => '',
+            'smtp_port' => '587',
+            'smtp_username' => '',
+            'smtp_password' => '',
+            'smtp_encryption' => 'tls',
+            'email_notifications' => '1',
+            'order_notifications' => '1',
+            'review_notifications' => '1',
+            'new_user_notifications' => '1',
+            'invoice_prefix' => 'INV',
+            'footer_text' => '© All rights reserved.',
+            'facebook_url' => '',
+            'instagram_url' => '',
+            'twitter_url' => '',
+            'youtube_url' => '',
+            'logo' => '',
+            'favicon' => '',
+            'admin_per_page' => '10',
+            'admin_theme' => 'light',
+            'store_order_status' => 'auto',
+            'store_open_time' => '07:00',
+            'store_close_time' => '20:00',
+            'store_off_days' => 'Monday',
+            'store_closed_message' => 'রাত ৮টা থেকে সকাল ৭টা পর্যন্ত কোনো অর্ডার গ্রহণ করা হবে না। অনুগ্রহ করে সকাল ৭টা থেকে রাত ৮টার মধ্যে অর্ডার করুন।',
+            'store_off_day_message' => 'আজ সোমবার আমাদের সাপ্তাহিক ছুটি। কোনো অর্ডার গ্রহণ করা হবে না। অনুগ্রহ করে পরবর্তী কার্যদিবসে অর্ডার করুন।',
         ];
 
         $rows = $conn->query("SELECT setting_key, setting_value FROM settings")->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as $row) {
             $defaults[$row['setting_key']] = (string)($row['setting_value'] ?? '');
         }
+
+        if ($baseUploadUrl !== '') {
+            $defaults['logo_url'] = !empty($defaults['logo']) ? self::buildUrl($defaults['logo'], $baseUploadUrl) : '';
+            $defaults['favicon_url'] = !empty($defaults['favicon']) ? self::buildUrl($defaults['favicon'], $baseUploadUrl) : '';
+        }
+
         return $defaults;
     }
 
-    public static function saveSettings(PDO $conn, array $input): array
+    public static function getLiveOperatingStatus(PDO $conn): array
     {
-        if (empty($input)) {
+        $helperPath = dirname(__DIR__, 2) . '/config/store_hours_helper.php';
+        if (file_exists($helperPath)) {
+            require_once $helperPath;
+            if (function_exists('getStoreOperatingStatus')) {
+                return getStoreOperatingStatus($conn);
+            }
+        }
+        return [
+            'is_open' => true,
+            'current_time' => date('H:i'),
+            'current_day' => date('l'),
+            'banner_title' => 'Open',
+            'banner_subtitle' => '',
+        ];
+    }
+
+    public static function saveSettings(PDO $conn, array $input, array $uploadedFiles = [], string $baseUploadUrl = ''): array
+    {
+        if (empty($input) && empty($uploadedFiles)) {
             return ['success' => false, 'code' => 400, 'message' => 'No settings provided.'];
+        }
+
+        if (!empty($uploadedFiles['logo']['name'])) {
+            $up = self::uploadImageFile($uploadedFiles['logo'], 'settings', $baseUploadUrl);
+            if (!$up['success']) {
+                return ['success' => false, 'code' => 400, 'message' => $up['message']];
+            }
+            if (!empty($up['filename'])) {
+                $input['logo'] = $up['filename'];
+            }
+        }
+
+        if (!empty($uploadedFiles['favicon']['name'])) {
+            $up = self::uploadImageFile($uploadedFiles['favicon'], 'settings', $baseUploadUrl);
+            if (!$up['success']) {
+                return ['success' => false, 'code' => 400, 'message' => $up['message']];
+            }
+            if (!empty($up['filename'])) {
+                $input['favicon'] = $up['filename'];
+            }
         }
 
         $checkStmt = $conn->prepare("SELECT id FROM settings WHERE setting_key = ? LIMIT 1");
@@ -535,7 +618,7 @@ class StoreManagementService
 
         foreach ($input as $k => $v) {
             $key = trim((string)$k);
-            if ($key === '') continue;
+            if ($key === '' || $key === 'logo_url' || $key === 'favicon_url') continue;
             $val = is_bool($v) ? ($v ? '1' : '0') : (string)$v;
 
             $checkStmt->execute([$key]);

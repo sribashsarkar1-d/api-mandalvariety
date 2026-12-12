@@ -377,12 +377,29 @@ class ProductModel {
   final String description;
   final double? weight;
   final int categoryId;
+  final int parentCategoryId;
+  final int? subcategoryId;
   final String categoryName;
+  final String childCategoryName;
   final double price;
   final double? discountPrice;
   final int stockQuantity;
+  final int stock;
   final bool isActive;
   final String imageUrl;
+  final List<String> images;
+  final List<String> imageFiles;
+  final String attrBrand;
+  final String attrSize;
+  final String attrFoodType;
+  final String attrExpiry;
+  final String offerName;
+  final String offerType;
+  final double? offerValue;
+  final String offerTarget;
+  final int priority;
+  final String offerStart;
+  final String offerEnd;
 
   ProductModel({
     required this.id,
@@ -391,15 +408,37 @@ class ProductModel {
     required this.description,
     required this.weight,
     required this.categoryId,
+    required this.parentCategoryId,
+    required this.subcategoryId,
     required this.categoryName,
+    required this.childCategoryName,
     required this.price,
     required this.discountPrice,
     required this.stockQuantity,
+    required this.stock,
     required this.isActive,
     required this.imageUrl,
+    required this.images,
+    required this.imageFiles,
+    required this.attrBrand,
+    required this.attrSize,
+    required this.attrFoodType,
+    required this.attrExpiry,
+    required this.offerName,
+    required this.offerType,
+    required this.offerValue,
+    required this.offerTarget,
+    required this.priority,
+    required this.offerStart,
+    required this.offerEnd,
   });
 
   factory ProductModel.fromJson(Map<String, dynamic> json) {
+    final attrs = Map<String, dynamic>.from(json['attributes'] as Map? ?? {});
+    final offer = Map<String, dynamic>.from(json['offer'] as Map? ?? {});
+    final imgs = (json['images'] as List? ?? []).map((e) => e.toString()).toList();
+    final imgFiles = (json['image_files'] as List? ?? []).map((e) => e.toString()).toList();
+
     return ProductModel(
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: (json['name'] ?? '').toString(),
@@ -407,12 +446,29 @@ class ProductModel {
       description: (json['description'] ?? '').toString(),
       weight: (json['weight'] as num?)?.toDouble(),
       categoryId: (json['category_id'] as num?)?.toInt() ?? 0,
+      parentCategoryId: (json['parent_category_id'] as num?)?.toInt() ?? 0,
+      subcategoryId: (json['subcategory_id'] as num?)?.toInt(),
       categoryName: (json['category_name'] ?? 'General').toString(),
+      childCategoryName: (json['child_category_name'] ?? '').toString(),
       price: (json['price'] as num?)?.toDouble() ?? 0,
       discountPrice: (json['discount_price'] as num?)?.toDouble(),
       stockQuantity: (json['stock_quantity'] as num?)?.toInt() ?? 0,
+      stock: (json['stock'] as num?)?.toInt() ?? (json['stock_quantity'] as num?)?.toInt() ?? 0,
       isActive: json['is_active'] == true || json['is_active'] == 1,
       imageUrl: (json['image_url'] ?? '').toString(),
+      images: imgs,
+      imageFiles: imgFiles,
+      attrBrand: (attrs['brand'] ?? '').toString(),
+      attrSize: (attrs['size'] ?? '').toString(),
+      attrFoodType: (attrs['food_type'] ?? '').toString(),
+      attrExpiry: (attrs['expiry'] ?? '').toString(),
+      offerName: (offer['offer_name'] ?? '').toString(),
+      offerType: (offer['offer_type'] ?? 'none').toString(),
+      offerValue: (offer['offer_value'] as num?)?.toDouble(),
+      offerTarget: (offer['offer_target'] ?? 'product').toString(),
+      priority: (offer['priority'] as num?)?.toInt() ?? 0,
+      offerStart: (offer['start_date'] ?? '').toString(),
+      offerEnd: (offer['end_date'] ?? '').toString(),
     );
   }
 }

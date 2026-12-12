@@ -58,10 +58,23 @@ class CatalogService
         $total = (int)$countStmt->fetchColumn();
 
         $sql = "
-            SELECT p.*, c.name AS category_name
+            SELECT p.*,
+                   c.name AS category_name,
+                   cc.name AS child_category_name,
+                   o.offer_name,
+                   o.offer_type,
+                   o.offer_value,
+                   o.start_date AS offer_start,
+                   o.end_date AS offer_end,
+                   o.priority AS offer_priority,
+                   o.product_id AS offer_product_id,
+                   o.category_id AS offer_category_id
             FROM products p
             LEFT JOIN categories c ON c.id = p.category_id
+            LEFT JOIN child_categories cc ON cc.id = p.subcategory_id
+            LEFT JOIN offers o ON (o.product_id = p.id OR o.category_id = p.category_id)
             $whereSql
+            GROUP BY p.id
             ORDER BY $orderBy
             LIMIT :limit_rows OFFSET :offset_rows
         ";
@@ -76,18 +89,38 @@ class CatalogService
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $products = [];
         foreach ($rows as $row) {
-            $imgUrl = '';
+            $rawFiles = [];
             if (!empty($row['images'])) {
                 $decoded = json_decode((string)$row['images'], true);
-                $first = (json_last_error() === JSON_ERROR_NONE && is_array($decoded) && !empty($decoded[0]))
-                    ? trim((string)$decoded[0])
-                    : trim(explode(',', (string)$row['images'])[0] ?? '');
-                if ($first !== '') {
-                    $imgUrl = (str_starts_with($first, 'http://') || str_starts_with($first, 'https://'))
-                        ? $first
-                        : rtrim($baseUploadUrl, '/') . '/' . ltrim($first, '/');
+                if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                    $rawFiles = array_values(array_filter(array_map('trim', $decoded)));
+                } else {
+                    $rawFiles = array_values(array_filter(array_map('trim', explode(',', (string)$row['images']))));
                 }
             }
+
+            $fullUrls = [];
+            foreach ($rawFiles as $f) {
+                $fullUrls[] = (str_starts_with($f, 'http://') || str_starts_with($f, 'https://'))
+                    ? $f
+                    : rtrim($baseUploadUrl, '/') . '/' . ltrim($f, '/');
+            }
+            $imgUrl = $fullUrls[0] ?? '';
+
+            $attrs = [];
+            if (!empty($row['attributes'])) {
+                $decAttr = json_decode((string)$row['attributes'], true);
+                if (is_array($decAttr)) {
+                    $attrs = $decAttr;
+                }
+            }
+
+            $legacyCatId = (int)($row['category_id'] ?? 0);
+            $parentCatId = function_exists('getParentCategoryFromLegacy')
+                ? (int)(getParentCategoryFromLegacy($conn, $legacyCatId) ?? 0)
+                : 0;
+
+            $offerTarget = !empty($row['offer_category_id']) && empty($row['offer_product_id']) ? 'category' : 'product';
 
             $products[] = [
                 'id' => (int)$row['id'],
@@ -95,13 +128,34 @@ class CatalogService
                 'sku' => (string)($row['sku'] ?? ''),
                 'description' => (string)($row['description'] ?? ''),
                 'weight' => isset($row['weight']) && $row['weight'] !== null ? (float)$row['weight'] : null,
-                'category_id' => (int)($row['category_id'] ?? 0),
+                'category_id' => $legacyCatId,
+                'parent_category_id' => $parentCatId,
+                'subcategory_id' => !empty($row['subcategory_id']) ? (int)$row['subcategory_id'] : null,
                 'category_name' => (string)($row['category_name'] ?? 'Uncategorized'),
+                'child_category_name' => (string)($row['child_category_name'] ?? ''),
                 'price' => round((float)($row['price'] ?? 0), 2),
                 'discount_price' => isset($row['discount_price']) && $row['discount_price'] !== null ? round((float)$row['discount_price'], 2) : null,
-                'stock_quantity' => (int)($row['stock_quantity'] ?? $row['stock'] ?? 0),
+                'stock_quantity' => (int)($row['stock_quantity'] ?? 0),
+                'stock' => (int)($row['stock'] ?? $row['stock_quantity'] ?? 0),
                 'is_active' => (int)($row['is_active'] ?? 1) === 1,
                 'image_url' => $imgUrl,
+                'images' => $fullUrls,
+                'image_files' => $rawFiles,
+                'attributes' => [
+                    'brand' => (string)($attrs['Brand'] ?? ''),
+                    'size' => (string)($attrs['Size'] ?? ''),
+                    'food_type' => (string)($attrs['Food Type'] ?? ''),
+                    'expiry' => (string)($attrs['Expiry Date'] ?? ''),
+                ],
+                'offer' => [
+                    'offer_name' => (string)($row['offer_name'] ?? ''),
+                    'offer_type' => (string)($row['offer_type'] ?? 'none'),
+                    'offer_value' => isset($row['offer_value']) && $row['offer_value'] !== null ? (float)$row['offer_value'] : null,
+                    'offer_target' => $offerTarget,
+                    'priority' => (int)($row['offer_priority'] ?? 0),
+                    'start_date' => !empty($row['offer_start']) ? substr((string)$row['offer_start'], 0, 10) : '',
+                    'end_date' => !empty($row['offer_end']) ? substr((string)$row['offer_end'], 0, 10) : '',
+                ],
             ];
         }
 
@@ -167,14 +221,65 @@ class CatalogService
         $name = trim((string)($input['name'] ?? ''));
         $description = trim((string)($input['description'] ?? ''));
         $price = isset($input['price']) && is_numeric($input['price']) ? (float)$input['price'] : -1;
-        $discountPrice = isset($input['discount_price']) && $input['discount_price'] !== '' && is_numeric($input['discount_price'])
-            ? (float)$input['discount_price']
-            : null;
         $stockQty = max(0, (int)($input['stock_quantity'] ?? 0));
+        $stock = isset($input['stock']) && is_numeric($input['stock']) ? max(0, (int)$input['stock']) : $stockQty;
+
+        $parentCategoryId = (int)($input['parent_category_id'] ?? 0);
+        $subcategoryId = (int)($input['subcategory_id'] ?? 0);
         $categoryId = (int)($input['category_id'] ?? 0);
+        if ($parentCategoryId > 0) {
+            if (function_exists('getOrCreateLegacyCategoryId')) {
+                $mapped = (int)getOrCreateLegacyCategoryId($conn, $parentCategoryId);
+                if ($mapped > 0) $categoryId = $mapped;
+            } elseif (function_exists('getLegacyCategoryId')) {
+                $mapped = (int)getLegacyCategoryId($conn, $parentCategoryId);
+                if ($mapped > 0) $categoryId = $mapped;
+            }
+        }
+        // Verify mapped category_id actually exists in `categories` table (prevent FK 1452 error)
+        if ($categoryId > 0) {
+            $chkCat = $conn->prepare("SELECT id FROM categories WHERE id = ? LIMIT 1");
+            $chkCat->execute([$categoryId]);
+            if (!$chkCat->fetch()) {
+                $categoryId = 0;
+            }
+        }
+        if ($categoryId <= 0 && $parentCategoryId > 0) {
+            $pStmt = $conn->prepare("SELECT name, slug, description, image, is_active FROM parent_categories WHERE id = ? LIMIT 1");
+            $pStmt->execute([$parentCategoryId]);
+            if ($pRow = $pStmt->fetch(PDO::FETCH_ASSOC)) {
+                $cMatch = $conn->prepare("SELECT id FROM categories WHERE slug = ? OR name = ? LIMIT 1");
+                $cMatch->execute([$pRow['slug'], $pRow['name']]);
+                $foundId = $cMatch->fetchColumn();
+                if ($foundId) {
+                    $categoryId = (int)$foundId;
+                } else {
+                    $conn->prepare("INSERT INTO categories (name, slug, description, image, is_active) VALUES (?, ?, ?, ?, ?)")
+                         ->execute([$pRow['name'], $pRow['slug'], $pRow['description'], $pRow['image'], (int)($pRow['is_active'] ?? 1)]);
+                    $categoryId = (int)$conn->lastInsertId();
+                }
+            }
+        }
+        if ($categoryId <= 0) {
+            $firstCat = $conn->query("SELECT id FROM categories ORDER BY id ASC LIMIT 1")->fetchColumn();
+            $categoryId = $firstCat ? (int)$firstCat : 0;
+        }
+
         $weight = isset($input['weight']) && $input['weight'] !== '' && is_numeric($input['weight']) ? (float)$input['weight'] : null;
         $skuInput = trim((string)($input['sku'] ?? ''));
         $isActive = isset($input['is_active']) ? (((int)$input['is_active'] === 1 || $input['is_active'] === true || $input['is_active'] === 'true') ? 1 : 0) : 1;
+
+        // Offer fields
+        $offerName = trim((string)($input['offer_name'] ?? ''));
+        $offerType = trim((string)($input['offer_type'] ?? 'none'));
+        if (!in_array($offerType, ['none', 'flat', 'percent'], true)) {
+            $offerType = 'none';
+        }
+        $offerValue = isset($input['offer_value']) && $input['offer_value'] !== '' && is_numeric($input['offer_value']) ? (float)$input['offer_value'] : null;
+        $offerTarget = in_array($input['offer_target'] ?? 'product', ['product', 'category'], true) ? $input['offer_target'] : 'product';
+        $priority = (int)($input['priority'] ?? 0);
+        $offerStart = trim((string)($input['offer_start'] ?? ''));
+        $offerEnd = trim((string)($input['offer_end'] ?? ''));
 
         if ($name === '') {
             return ['success' => false, 'code' => 400, 'message' => 'Product name is required.'];
@@ -182,13 +287,54 @@ class CatalogService
         if ($price < 0) {
             return ['success' => false, 'code' => 400, 'message' => 'Valid product price is required.'];
         }
-        if ($categoryId <= 0) {
-            // Fallback to first available category
-            $firstCat = $conn->query("SELECT id FROM categories ORDER BY id ASC LIMIT 1")->fetchColumn();
-            $categoryId = $firstCat ? (int)$firstCat : 0;
+        if ($offerType !== 'none') {
+            if ($offerName === '') {
+                return ['success' => false, 'code' => 400, 'message' => 'Offer name is required when offer type is active.'];
+            }
+            if ($offerValue === null || $offerValue <= 0) {
+                return ['success' => false, 'code' => 400, 'message' => 'Valid offer value is required.'];
+            }
+            if ($offerType === 'percent' && $offerValue > 100) {
+                return ['success' => false, 'code' => 400, 'message' => 'Percentage offer cannot exceed 100%.'];
+            }
+            if ($offerStart !== '' && $offerEnd !== '' && $offerStart > $offerEnd) {
+                return ['success' => false, 'code' => 400, 'message' => 'Offer end date must be after start date.'];
+            }
         }
 
-        // Handle uploaded images (either single $_FILES['image'] or multi $_FILES['images'])
+        // Calculate discount price identically to admin/products/create.php
+        $discountPrice = null;
+        if ($offerType === 'flat' && $offerValue !== null && $offerValue > 0) {
+            $discountPrice = max(0, round($price - $offerValue, 2));
+        } elseif ($offerType === 'percent' && $offerValue !== null && $offerValue > 0) {
+            $discountPrice = max(0, round($price - (($price * $offerValue) / 100), 2));
+        } elseif (isset($input['discount_price']) && $input['discount_price'] !== '' && is_numeric($input['discount_price'])) {
+            $discountPrice = (float)$input['discount_price'];
+        }
+
+        // Attributes JSON
+        $attributesArray = [];
+        if (trim((string)($input['attr_brand'] ?? '')) !== '') $attributesArray['Brand'] = trim((string)$input['attr_brand']);
+        if (trim((string)($input['attr_size'] ?? '')) !== '') $attributesArray['Size'] = trim((string)$input['attr_size']);
+        if (trim((string)($input['attr_expiry'] ?? '')) !== '') $attributesArray['Expiry Date'] = trim((string)$input['attr_expiry']);
+        if (trim((string)($input['attr_food_type'] ?? '')) !== '') $attributesArray['Food Type'] = trim((string)$input['attr_food_type']);
+        $attributesJson = !empty($attributesArray) ? json_encode($attributesArray) : null;
+
+        // Preserve existing images if provided during edit
+        $finalImages = [];
+        if (!empty($input['existing_images'])) {
+            $decodedExisting = is_array($input['existing_images'])
+                ? $input['existing_images']
+                : json_decode((string)$input['existing_images'], true);
+            if (is_array($decodedExisting)) {
+                foreach ($decodedExisting as $ex) {
+                    $ex = trim((string)$ex);
+                    if ($ex !== '') $finalImages[] = $ex;
+                }
+            }
+        }
+
+        // Handle newly uploaded images (either single $_FILES['image'] or multi $_FILES['images'])
         $savedImages = [];
         $adminUploadDir = dirname(__DIR__, 3) . '/admin/uploads/';
         $apiUploadDir = dirname(__DIR__, 2) . '/uploads/';
@@ -228,6 +374,8 @@ class CatalogService
             }
         }
 
+        $finalImages = array_values(array_unique(array_merge($finalImages, $savedImages)));
+
         // Generate unique slug & sku
         $baseSlug = strtolower(trim((string)preg_replace('/[\s\-]+/', '-', (string)preg_replace('/[^a-z0-9\-\s]/', '', strtolower($name))), '-')) ?: 'product';
         $slug = $baseSlug;
@@ -250,31 +398,82 @@ class CatalogService
             $sku = $baseSku . '-' . $j++;
         }
 
-        if ($id > 0) {
-            $sql = "UPDATE products SET name = ?, slug = ?, description = ?, price = ?, discount_price = ?, sku = ?, stock_quantity = ?, stock = ?, category_id = ?, weight = ?, is_active = ?, updated_at = NOW()";
-            $params = [$name, $slug, $description, $price, $discountPrice, $sku, $stockQty, $stockQty, $categoryId, $weight, $isActive];
-            if (!empty($savedImages)) {
-                $sql .= ", images = ?";
-                $params[] = json_encode($savedImages);
+        $conn->beginTransaction();
+        try {
+            if ($id > 0) {
+                $existingRow = $conn->prepare("SELECT category_id, images FROM products WHERE id = ? LIMIT 1");
+                $existingRow->execute([$id]);
+                $oldProd = $existingRow->fetch(PDO::FETCH_ASSOC);
+
+                // If client did not send existing_images key at all, keep previous images + append new uploads
+                if (!array_key_exists('existing_images', $input) && empty($savedImages) && !empty($oldProd['images'])) {
+                    $imagesJson = (string)$oldProd['images'];
+                } elseif (!array_key_exists('existing_images', $input) && !empty($savedImages) && !empty($oldProd['images'])) {
+                    $oldArr = json_decode((string)$oldProd['images'], true);
+                    $merged = is_array($oldArr) ? array_values(array_unique(array_merge($oldArr, $savedImages))) : $savedImages;
+                    $imagesJson = json_encode($merged);
+                } else {
+                    $imagesJson = json_encode($finalImages);
+                }
+
+                $conn->prepare("
+                    UPDATE products
+                    SET name = ?, slug = ?, description = ?, price = ?, discount_price = ?, sku = ?,
+                        stock_quantity = ?, stock = ?, category_id = ?, subcategory_id = ?,
+                        images = ?, weight = ?, is_active = ?, attributes = ?, updated_at = NOW()
+                    WHERE id = ?
+                ")->execute([
+                    $name, $slug, $description, $price, $discountPrice, $sku,
+                    $stockQty, $stock, $categoryId, ($subcategoryId > 0 ? $subcategoryId : null),
+                    $imagesJson, $weight, $isActive, $attributesJson, $id,
+                ]);
+
+                $productId = $id;
+                $oldCatId = (int)($oldProd['category_id'] ?? $categoryId);
+                $conn->prepare("DELETE FROM offers WHERE product_id = ? OR category_id = ?")->execute([$productId, $oldCatId]);
+            } else {
+                $imagesJson = json_encode($finalImages);
+                $conn->prepare("
+                    INSERT INTO products
+                    (name, slug, description, price, discount_price, sku, stock_quantity, stock, category_id, subcategory_id, images, weight, is_active, attributes, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+                ")->execute([
+                    $name, $slug, $description, $price, $discountPrice, $sku,
+                    $stockQty, $stock, $categoryId, ($subcategoryId > 0 ? $subcategoryId : null),
+                    $imagesJson, $weight, $isActive, $attributesJson,
+                ]);
+                $productId = (int)$conn->lastInsertId();
             }
-            $sql .= " WHERE id = ?";
-            $params[] = $id;
-            $conn->prepare($sql)->execute($params);
-            return ['success' => true, 'code' => 200, 'message' => 'Product updated successfully.', 'id' => $id];
+
+            if ($offerType !== 'none' && $offerValue !== null && $offerValue > 0) {
+                $conn->prepare("
+                    INSERT INTO offers (product_id, category_id, offer_name, offer_type, offer_value, start_date, end_date, priority)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ")->execute([
+                    $offerTarget === 'product' ? $productId : null,
+                    $offerTarget === 'category' ? $categoryId : null,
+                    $offerName,
+                    $offerType,
+                    $offerValue,
+                    $offerStart !== '' ? $offerStart : null,
+                    $offerEnd !== '' ? $offerEnd : null,
+                    $priority,
+                ]);
+            }
+
+            $conn->commit();
+            return [
+                'success' => true,
+                'code' => 200,
+                'message' => $id > 0 ? 'Product updated successfully.' : 'Product created successfully.',
+                'id' => $productId,
+            ];
+        } catch (\Throwable $e) {
+            if ($conn->inTransaction()) {
+                $conn->rollBack();
+            }
+            return ['success' => false, 'code' => 500, 'message' => 'Failed to save product: ' . $e->getMessage()];
         }
-
-        $imagesJson = json_encode($savedImages);
-        $conn->prepare("
-            INSERT INTO products (name, slug, description, price, discount_price, sku, stock_quantity, stock, category_id, images, weight, is_active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
-        ")->execute([$name, $slug, $description, $price, $discountPrice, $sku, $stockQty, $stockQty, $categoryId, $imagesJson, $weight, $isActive]);
-
-        return [
-            'success' => true,
-            'code' => 200,
-            'message' => 'Product created successfully.',
-            'id' => (int)$conn->lastInsertId(),
-        ];
     }
 
     public static function deleteProduct(PDO $conn, int $productId): array

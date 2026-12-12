@@ -338,6 +338,7 @@ class ApiClient {
     required Map<String, String> fields,
     String? fileField,
     String? filePath,
+    Map<String, List<String>>? multiFiles,
   }) async {
     final uri = _buildUri(endpoint);
     final req = http.MultipartRequest('POST', uri);
@@ -352,9 +353,19 @@ class ApiClient {
       req.files.add(await http.MultipartFile.fromPath(fileField, filePath));
     }
 
+    if (multiFiles != null) {
+      for (final entry in multiFiles.entries) {
+        for (final path in entry.value) {
+          if (path.isNotEmpty) {
+            req.files.add(await http.MultipartFile.fromPath(entry.key, path));
+          }
+        }
+      }
+    }
+
     late http.Response res;
     try {
-      final streamed = await req.send().timeout(const Duration(seconds: 30));
+      final streamed = await req.send().timeout(const Duration(seconds: 45));
       res = await http.Response.fromStream(streamed);
     } catch (_) {
       throw ApiException('Network error while uploading. Check connection.');
@@ -379,7 +390,7 @@ class ApiClient {
     return decoded;
   }
 
-  // PRODUCTS FULL CRUD
+  // PRODUCTS FULL CRUD (100% Web Admin parity)
   Future<void> saveProduct({
     int? id,
     required String name,
@@ -387,11 +398,25 @@ class ApiClient {
     required double price,
     double? discountPrice,
     required int stockQuantity,
-    required int categoryId,
+    int? stock,
+    required int parentCategoryId,
+    int? subcategoryId,
     String sku = '',
     double? weight,
     bool isActive = true,
-    String? imagePath,
+    String attrBrand = '',
+    String attrSize = '',
+    String attrFoodType = '',
+    String attrExpiry = '',
+    String offerName = '',
+    String offerType = 'none',
+    double? offerValue,
+    String offerTarget = 'product',
+    int priority = 0,
+    String offerStart = '',
+    String offerEnd = '',
+    List<String>? existingImages,
+    List<String> imagePaths = const [],
   }) async {
     final fields = <String, String>{
       if (id != null && id > 0) 'id': id.toString(),
@@ -400,16 +425,29 @@ class ApiClient {
       'price': price.toString(),
       if (discountPrice != null) 'discount_price': discountPrice.toString(),
       'stock_quantity': stockQuantity.toString(),
-      'category_id': categoryId.toString(),
+      'stock': (stock ?? stockQuantity).toString(),
+      'parent_category_id': parentCategoryId.toString(),
+      if (subcategoryId != null && subcategoryId > 0) 'subcategory_id': subcategoryId.toString(),
       'sku': sku,
       if (weight != null) 'weight': weight.toString(),
       'is_active': isActive ? '1' : '0',
+      'attr_brand': attrBrand,
+      'attr_size': attrSize,
+      'attr_food_type': attrFoodType,
+      'attr_expiry': attrExpiry,
+      'offer_name': offerName,
+      'offer_type': offerType,
+      if (offerValue != null) 'offer_value': offerValue.toString(),
+      'offer_target': offerTarget,
+      'priority': priority.toString(),
+      'offer_start': offerStart,
+      'offer_end': offerEnd,
+      if (existingImages != null) 'existing_images': jsonEncode(existingImages),
     };
     await _multipartRequest(
       'products/save.php',
       fields: fields,
-      fileField: imagePath != null && imagePath.isNotEmpty ? 'image' : null,
-      filePath: imagePath,
+      multiFiles: imagePaths.isNotEmpty ? {'images[]': imagePaths} : null,
     );
   }
 
@@ -592,20 +630,43 @@ class ApiClient {
     await _request('POST', 'policies/delete.php', body: {'id': id});
   }
 
-  // STORE SETTINGS
-  Future<Map<String, String>> getSettings() async {
+  // STORE SETTINGS (with live operating status & logo/favicon upload)
+  Future<({Map<String, String> settings, Map<String, dynamic> liveStatus})> getSettingsData() async {
     final res = await _request('GET', 'settings/index.php');
     final data = Map<String, dynamic>.from(res['data'] as Map);
     final raw = Map<String, dynamic>.from(data['settings'] as Map? ?? {});
-    return raw.map((k, v) => MapEntry(k, (v ?? '').toString()));
+    final live = Map<String, dynamic>.from(data['live_status'] as Map? ?? {});
+    return (
+      settings: raw.map((k, v) => MapEntry(k, (v ?? '').toString())),
+      liveStatus: live,
+    );
   }
 
-  Future<Map<String, String>> saveSettings(Map<String, String> settings) async {
-    final res = await _request('POST', 'settings/index.php', body: settings);
+  Future<({Map<String, String> settings, Map<String, dynamic> liveStatus})> saveSettingsData(
+    Map<String, String> settings, {
+    String? logoPath,
+    String? faviconPath,
+  }) async {
+    final files = <String, List<String>>{};
+    if (logoPath != null && logoPath.isNotEmpty) files['logo'] = [logoPath];
+    if (faviconPath != null && faviconPath.isNotEmpty) files['favicon'] = [faviconPath];
+
+    final res = files.isNotEmpty
+        ? await _multipartRequest('settings/index.php', fields: settings, multiFiles: files)
+        : await _request('POST', 'settings/index.php', body: settings);
+
     final data = Map<String, dynamic>.from(res['data'] as Map);
     final raw = Map<String, dynamic>.from(data['settings'] as Map? ?? {});
-    return raw.map((k, v) => MapEntry(k, (v ?? '').toString()));
+    final live = Map<String, dynamic>.from(data['live_status'] as Map? ?? {});
+    return (
+      settings: raw.map((k, v) => MapEntry(k, (v ?? '').toString())),
+      liveStatus: live,
+    );
   }
+
+  Future<Map<String, String>> getSettings() async => (await getSettingsData()).settings;
+  Future<Map<String, String>> saveSettings(Map<String, String> settings) async =>
+      (await saveSettingsData(settings)).settings;
 
   // AGE VERIFICATION
   Future<List<AgeVerificationModel>> getAgeVerifications({String status = ''}) async {

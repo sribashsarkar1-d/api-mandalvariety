@@ -390,6 +390,69 @@ if (file_exists(__DIR__ . '/../../admin/includes/fcm_helper.php')) {
             
             sendFCMNotification($fcmToken, $title, $body, $imageUrl, $fcmData);
         }
+
+        // Notify all Admin devices immediately with custom bell channel & sound
+        $adminTokens = [];
+        try {
+            $uRows = $pdo->query("SELECT fcm_token FROM users WHERE role = 'admin' AND is_active = 1 AND fcm_token IS NOT NULL AND fcm_token != ''")->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($uRows as $tk) {
+                $tk = trim((string)$tk);
+                if ($tk !== '') $adminTokens[] = $tk;
+            }
+            $tRows = $pdo->query("
+                SELECT t.fcm_token FROM admin_tokens t
+                INNER JOIN users u ON u.id = t.user_id
+                WHERE t.expires_at > NOW() AND u.role = 'admin' AND u.is_active = 1
+                  AND t.fcm_token IS NOT NULL AND t.fcm_token != ''
+            ")->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($tRows as $tk) {
+                $tk = trim((string)$tk);
+                if ($tk !== '') $adminTokens[] = $tk;
+            }
+        } catch (Exception $ignored) {
+            // admin_tokens table may not exist yet before first app login
+        }
+        $adminTokens = array_values(array_unique($adminTokens));
+
+        if (!empty($adminTokens)) {
+            $custStmt = $pdo->prepare("SELECT name FROM users WHERE id = ? LIMIT 1");
+            $custStmt->execute([$user_id]);
+            $custName = trim((string)($custStmt->fetchColumn() ?: 'Customer'));
+
+            $prodNames = [];
+            $totalQtyCount = 0;
+            foreach ($validated_items as $vi) {
+                $prodNames[] = $vi['name'] . ' (x' . $vi['quantity'] . ')';
+                $totalQtyCount += (int)$vi['quantity'];
+            }
+            $prodSummary = implode(', ', $prodNames);
+            if (strlen($prodSummary) > 80) {
+                $prodSummary = substr($prodSummary, 0, 77) . '...';
+            }
+
+            $adminTitle = "New Order #" . $order_number;
+            $adminBody = $custName . " · ₹" . round($grand_total, 2) . " (" . $totalQtyCount . " items) — " . $prodSummary;
+            $adminData = [
+                'type' => 'new_order',
+                'order_id' => (string)$order_id,
+                'order_number' => (string)$order_number,
+                'amount' => (string)round($grand_total, 2),
+                'customer_name' => $custName,
+                'items_summary' => $prodSummary,
+            ];
+            $adminAndroidConfig = [
+                'priority' => 'HIGH',
+                'notification' => [
+                    'channel_id' => 'mandal_new_orders_v1',
+                    'sound' => 'notification_bel',
+                    'notification_priority' => 'PRIORITY_MAX',
+                    'default_vibrate_timings' => true,
+                    'visibility' => 'PUBLIC',
+                ],
+            ];
+
+            sendFCMNotification($adminTokens, $adminTitle, $adminBody, null, $adminData, $adminAndroidConfig);
+        }
     } catch (Exception $e) {
         error_log('Order FCM Error: ' . $e->getMessage());
     }

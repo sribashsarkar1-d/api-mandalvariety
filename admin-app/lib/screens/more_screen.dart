@@ -50,10 +50,25 @@ class MoreScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final admin = ApiClient.instance.currentAdmin;
-    final initial = (admin?.name.isNotEmpty ?? false) ? admin!.name[0].toUpperCase() : 'A';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Store Modules & Settings')),
+      appBar: AppBar(
+        title: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+              padding: const EdgeInsets.all(2),
+              child: ClipOval(
+                child: Image.asset('assets/images/mandal_logo.png', fit: BoxFit.cover),
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text('Mandal Variety Store'),
+          ],
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -62,12 +77,17 @@ class MoreScreen extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 28,
-                    backgroundColor: AppTheme.navyPrimary,
-                    child: Text(
-                      initial,
-                      style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
+                  Container(
+                    width: 58,
+                    height: 58,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppTheme.borderLight),
+                    ),
+                    padding: const EdgeInsets.all(2),
+                    child: ClipOval(
+                      child: Image.asset('assets/images/mandal_logo.png', fit: BoxFit.cover),
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -196,7 +216,7 @@ class MoreScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.open_in_browser_rounded, color: Color(0xFF0284C7)),
                   title: const Text('Open Web Admin Panel', style: TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: const Text(ApiClient.webAdminUrl, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: const Text('Manage full dashboard in browser', maxLines: 1, overflow: TextOverflow.ellipsis),
                   trailing: const Icon(Icons.open_in_new_rounded, size: 20),
                   onTap: () {
                     final uri = Uri.tryParse(ApiClient.webAdminUrl);

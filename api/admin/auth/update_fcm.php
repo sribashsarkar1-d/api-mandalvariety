@@ -14,7 +14,7 @@ if ($fcmToken === '') {
     adminJsonResponse(['success' => false, 'message' => 'fcm_token is required.'], 400);
 }
 
-$ok = AdminAuthService::updateFcmToken($conn, (int)$admin['id'], $fcmToken);
+$ok = AdminAuthService::updateFcmToken($conn, (int)$admin['id'], $fcmToken, getBearerToken());
 
 adminJsonResponse([
     'success' => $ok,

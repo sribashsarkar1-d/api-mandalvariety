@@ -62,124 +62,38 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _openServerSettings() async {
-    final urlCtrl = TextEditingController(text: ApiClient.instance.baseUrl);
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'API Base URL',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Switch between Live Hostinger API (api.mandal-variety.com) or local XAMPP URL.',
-                style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: urlCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'API Base URL',
-                  hintText: 'https://api.mandal-variety.com',
-                  prefixIcon: Icon(Icons.dns_outlined),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                children: [
-                  ActionChip(
-                    label: const Text('Live Server'),
-                    onPressed: () => urlCtrl.text = ApiClient.defaultProductionUrl,
-                  ),
-                  ActionChip(
-                    label: const Text('Android Emulator (XAMPP)'),
-                    onPressed: () => urlCtrl.text = ApiClient.localEmulatorUrl,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              ElevatedButton(
-                onPressed: () async {
-                  await ApiClient.instance.setBaseUrl(urlCtrl.text);
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (mounted) setState(() {});
-                },
-                child: const Text('Save Server URL'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: _openServerSettings,
-                    icon: const Icon(Icons.tune_rounded, size: 18),
-                    label: Text(
-                      ApiClient.instance.baseUrl.contains('10.0.2.2') ? 'Local XAMPP' : 'Live Server',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 24),
                 Center(
                   child: Container(
-                    width: 76,
-                    height: 76,
+                    width: 112,
+                    height: 112,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(22),
-                      gradient: const LinearGradient(
-                        colors: [AppTheme.navyPrimary, AppTheme.greenPrimary],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
+                      color: Colors.white,
+                      shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: AppTheme.navyPrimary.withValues(alpha: 0.25),
-                          blurRadius: 20,
+                          color: AppTheme.navyPrimary.withValues(alpha: 0.14),
+                          blurRadius: 22,
                           offset: const Offset(0, 10),
                         ),
                       ],
                     ),
-                    alignment: Alignment.center,
-                    child: const Text(
-                      'MV',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1,
+                    padding: const EdgeInsets.all(4),
+                    child: ClipOval(
+                      child: Image.asset(
+                        'assets/images/mandal_logo.png',
+                        fit: BoxFit.cover,
                       ),
                     ),
                   ),

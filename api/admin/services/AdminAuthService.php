@@ -10,6 +10,7 @@ class AdminAuthService
                 user_id INT NOT NULL,
                 token_hash VARCHAR(64) NOT NULL UNIQUE,
                 device_name VARCHAR(150) NULL,
+                fcm_token TEXT NULL,
                 last_used_at DATETIME NULL,
                 expires_at DATETIME NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -17,6 +18,13 @@ class AdminAuthService
                 INDEX idx_expires_at (expires_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         ");
+        try {
+            $conn->query("SELECT fcm_token FROM admin_tokens LIMIT 1");
+        } catch (\Throwable $e) {
+            try {
+                $conn->exec("ALTER TABLE admin_tokens ADD COLUMN fcm_token TEXT NULL AFTER device_name");
+            } catch (\Throwable $e2) {}
+        }
     }
 
     public static function loginWithPassword(PDO $conn, string $email, string $password, string $deviceName = 'Admin App'): array
@@ -142,13 +150,56 @@ class AdminAuthService
         $conn->prepare("DELETE FROM admin_tokens WHERE token_hash = ?")->execute([$tokenHash]);
     }
 
-    public static function updateFcmToken(PDO $conn, int $adminId, string $fcmToken): bool
+    public static function updateFcmToken(PDO $conn, int $adminId, string $fcmToken, string $plainToken = ''): bool
     {
         $fcmToken = trim($fcmToken);
         if ($fcmToken === '') {
             return false;
         }
+        self::ensureTokensTable($conn);
+
         $stmt = $conn->prepare("UPDATE users SET fcm_token = ?, updated_at = NOW() WHERE id = ? AND role = 'admin'");
-        return $stmt->execute([$fcmToken, $adminId]);
+        $ok = $stmt->execute([$fcmToken, $adminId]);
+
+        if (trim($plainToken) !== '') {
+            $tokenHash = hash('sha256', trim($plainToken));
+            $conn->prepare("UPDATE admin_tokens SET fcm_token = ? WHERE token_hash = ? AND user_id = ?")
+                 ->execute([$fcmToken, $tokenHash, $adminId]);
+        }
+
+        return $ok;
+    }
+
+    public static function getAllAdminFcmTokens(PDO $conn): array
+    {
+        $tokens = [];
+        try {
+            $rows = $conn->query("
+                SELECT fcm_token FROM users
+                WHERE role = 'admin' AND is_active = 1 AND fcm_token IS NOT NULL AND fcm_token != ''
+            ")->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($rows as $t) {
+                $t = trim((string)$t);
+                if ($t !== '') $tokens[] = $t;
+            }
+        } catch (\Throwable $e) {}
+
+        try {
+            self::ensureTokensTable($conn);
+            $rows2 = $conn->query("
+                SELECT t.fcm_token
+                FROM admin_tokens t
+                INNER JOIN users u ON u.id = t.user_id
+                WHERE t.expires_at > NOW()
+                  AND u.role = 'admin' AND u.is_active = 1
+                  AND t.fcm_token IS NOT NULL AND t.fcm_token != ''
+            ")->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($rows2 as $t) {
+                $t = trim((string)$t);
+                if ($t !== '') $tokens[] = $t;
+            }
+        } catch (\Throwable $e) {}
+
+        return array_values(array_unique($tokens));
     }
 }

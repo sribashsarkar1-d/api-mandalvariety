@@ -14,7 +14,7 @@ use GuzzleHttp\Client;
  * @param array $data Additional data payload
  * @return string|array|bool The response from FCM or false on failure
  */
-function sendFCMNotification($to, $title, $body, $imageUrl = null, $data = []) {
+function sendFCMNotification($to, $title, $body, $imageUrl = null, $data = [], $androidConfig = null) {
     // Check local path (XAMPP) and live server path (Hostinger)
     $localKeyFilePath = __DIR__ . '/../../config/firebase_credentials.json';
     $serverKeyFilePath = '/home/u391326945/firebase-secrets/firebase_credentials.json';
@@ -57,6 +57,10 @@ function sendFCMNotification($to, $title, $body, $imageUrl = null, $data = []) {
         $message = [
             'notification' => $notification,
         ];
+
+        if (is_array($androidConfig) && !empty($androidConfig)) {
+            $message['android'] = $androidConfig;
+        }
         
         if (!empty($data)) {
             // Data values MUST be strings in HTTP v1 API

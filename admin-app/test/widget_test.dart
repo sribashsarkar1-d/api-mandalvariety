@@ -1,10 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mandal_variety_admin/core/api_client.dart';
 import 'package:mandal_variety_admin/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('Renders Admin Login Screen when logged out', (WidgetTester tester) async {
+  testWidgets('Renders Admin Login Screen with logo and without server URL switcher', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(
       const MandalVarietyAdminApp(
@@ -16,6 +17,9 @@ void main() {
 
     expect(find.text('Mandal Variety Admin'), findsOneWidget);
     expect(find.text('Sign In to Admin Panel'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('Live Server'), findsNothing);
+    expect(find.textContaining('api.mandal-variety.com'), findsNothing);
   });
 
   test('Builds exact URLs for live API subdomain and local XAMPP', () async {
