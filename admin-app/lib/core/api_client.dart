@@ -143,12 +143,17 @@ class ApiClient {
     await prefs.remove(_tokenKey);
   }
 
-  Future<AdminUser> login(String email, String password) async {
-    final res = await _request('POST', 'auth/login.php', body: {
+  Future<AdminUser> login(String email, String password, {String? fcmToken}) async {
+    final body = <String, dynamic>{
       'email': email.trim(),
       'password': password,
       'device_name': 'Mandal Variety Admin Flutter App',
-    });
+    };
+    if (fcmToken != null && fcmToken.trim().isNotEmpty) {
+      body['fcm_token'] = fcmToken.trim();
+    }
+
+    final res = await _request('POST', 'auth/login.php', body: body);
 
     final data = Map<String, dynamic>.from(res['data'] as Map);
     _token = data['token']?.toString();
@@ -160,6 +165,14 @@ class ApiClient {
     }
 
     return currentAdmin!;
+  }
+
+  Future<void> syncFcmToken(String fcmToken) async {
+    final clean = fcmToken.trim();
+    if (_token == null || _token!.isEmpty || clean.isEmpty) return;
+    await _request('POST', 'auth/update_fcm.php', body: {
+      'fcm_token': clean,
+    });
   }
 
   Future<AdminUser?> restoreSession() async {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/api_client.dart';
 import '../core/app_theme.dart';
+import '../core/notification_service.dart';
 import '../models/admin_models.dart';
 import 'banners_screen.dart';
 import 'categories_screen.dart';
@@ -211,6 +212,23 @@ class MoreScreen extends StatelessWidget {
                   value: isDarkMode,
                   activeThumbColor: AppTheme.greenPrimary,
                   onChanged: onToggleTheme,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.notifications_active_outlined, color: AppTheme.greenPrimary),
+                  title: const Text('Test Order Bell Sound & Alert', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Preview new order popup and ringtone'),
+                  trailing: const Icon(Icons.play_arrow_rounded, color: AppTheme.greenPrimary),
+                  onTap: () {
+                    NotificationService.instance.playOrderBell();
+                    NotificationService.instance.showNewOrderPopup(
+                      orderId: 0,
+                      orderNumber: 'TEST-BELL',
+                      customerName: 'Test Order Notification',
+                      amount: '499.00',
+                      itemsSummary: 'Custom notification bell sound & alert preview',
+                    );
+                  },
                 ),
                 const Divider(height: 1),
                 ListTile(

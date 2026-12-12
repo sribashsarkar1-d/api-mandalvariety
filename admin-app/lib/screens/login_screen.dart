@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/app_theme.dart';
+import '../core/notification_service.dart';
 import 'main_shell.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -41,7 +42,12 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await ApiClient.instance.login(_emailCtrl.text, _passwordCtrl.text);
+      await ApiClient.instance.login(
+        _emailCtrl.text,
+        _passwordCtrl.text,
+        fcmToken: NotificationService.instance.currentFcmToken,
+      );
+      await NotificationService.instance.syncTokenNow();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(

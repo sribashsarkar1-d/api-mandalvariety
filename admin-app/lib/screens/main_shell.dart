@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/app_theme.dart';
+import '../core/notification_service.dart';
 import 'catalog_screen.dart';
 import 'dashboard_screen.dart';
 import 'login_screen.dart';
@@ -30,6 +31,10 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    NotificationService.instance.syncTokenNow();
+    NotificationService.instance.onOrderAlertReceived = (_) {
+      _ordersKey.currentState?.refresh();
+    };
     ApiClient.instance.onUnauthorized = () {
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
@@ -42,6 +47,12 @@ class _MainShellState extends State<MainShell> {
         (_) => false,
       );
     };
+  }
+
+  @override
+  void dispose() {
+    NotificationService.instance.onOrderAlertReceived = null;
+    super.dispose();
   }
 
   void _openOrdersWithFilter(String status) {

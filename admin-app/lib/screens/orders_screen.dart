@@ -62,6 +62,8 @@ class OrdersScreenState extends State<OrdersScreen> {
     _fetch(reset: true);
   }
 
+  void refresh() => _fetch(reset: true);
+
   Future<void> _fetch({bool reset = false}) async {
     if (reset) {
       setState(() {

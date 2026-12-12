@@ -1,14 +1,29 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'core/api_client.dart';
 import 'core/app_theme.dart';
+import 'core/notification_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  try {
+    await Firebase.initializeApp();
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  } catch (_) {}
+
   await ApiClient.instance.init();
   final initialDark = await ApiClient.instance.getDarkMode();
   final restoredAdmin = await ApiClient.instance.restoreSession();
+
+  try {
+    await NotificationService.instance.init(rootNavigatorKey);
+  } catch (_) {}
 
   runApp(MandalVarietyAdminApp(
     initialDarkMode: initialDark,
@@ -47,6 +62,7 @@ class _MandalVarietyAdminAppState extends State<MandalVarietyAdminApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: rootNavigatorKey,
       title: 'Mandal Variety Admin',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),

@@ -61,84 +61,18 @@ class _PartnersScreenState extends State<PartnersScreen> {
   }
 
   Future<void> _openAddPartnerSheet() async {
-    final nameCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final emailCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
-    final vehicleCtrl = TextEditingController(text: 'Bike');
-    final vehicleNoCtrl = TextEditingController();
-    bool saving = false;
-
-    await showModalBottomSheet(
+    final added = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Add Delivery Partner', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 14),
-                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name *')),
-                const SizedBox(height: 10),
-                TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number *')),
-                const SizedBox(height: 10),
-                TextField(controller: emailCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email (optional)')),
-                const SizedBox(height: 10),
-                TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Login Password *')),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: TextField(controller: vehicleCtrl, decoration: const InputDecoration(labelText: 'Vehicle Type'))),
-                    const SizedBox(width: 10),
-                    Expanded(child: TextField(controller: vehicleNoCtrl, decoration: const InputDecoration(labelText: 'Vehicle No'))),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                ElevatedButton(
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          setSheetState(() => saving = true);
-                          try {
-                            await ApiClient.instance.createDeliveryPartner(
-                              name: nameCtrl.text.trim(),
-                              phone: phoneCtrl.text.trim(),
-                              email: emailCtrl.text.trim(),
-                              password: passCtrl.text,
-                              vehicleType: vehicleCtrl.text.trim(),
-                              vehicleNumber: vehicleNoCtrl.text.trim(),
-                            );
-                            if (!mounted || !ctx.mounted) return;
-                            Navigator.pop(ctx);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Delivery partner added!')),
-                            );
-                            _load();
-                          } catch (e) {
-                            setSheetState(() => saving = false);
-                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-                          }
-                        },
-                  child: saving
-                      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
-                      : const Text('Save Partner'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (_) => const _AddPartnerSheet(),
     );
+    if (added == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Delivery partner added!')),
+      );
+      _load();
+    }
   }
 
   @override
@@ -288,6 +222,168 @@ class _PartnersScreenState extends State<PartnersScreen> {
         onPressed: _openAddPartnerSheet,
         icon: const Icon(Icons.person_add_alt_1_rounded),
         label: const Text('Add Partner', style: TextStyle(fontWeight: FontWeight.w700)),
+      ),
+    );
+  }
+}
+
+class _AddPartnerSheet extends StatefulWidget {
+  const _AddPartnerSheet();
+
+  @override
+  State<_AddPartnerSheet> createState() => _AddPartnerSheetState();
+}
+
+class _AddPartnerSheetState extends State<_AddPartnerSheet> {
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  final _vehicleCtrl = TextEditingController(text: 'Bike');
+  final _vehicleNoCtrl = TextEditingController();
+  bool _saving = false;
+  bool _obscurePassword = true;
+  String? _sheetError;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    _vehicleCtrl.dispose();
+    _vehicleNoCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final name = _nameCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    final pass = _passCtrl.text;
+
+    if (name.isEmpty || phone.isEmpty || pass.isEmpty) {
+      setState(() => _sheetError = 'Full Name, Phone Number, and Login Password are required.');
+      return;
+    }
+    if (pass.length < 4) {
+      setState(() => _sheetError = 'Password must be at least 4 characters.');
+      return;
+    }
+    if (email.isNotEmpty && (!email.contains('@') || !email.contains('.'))) {
+      setState(() => _sheetError = 'Please enter a valid email address or leave it empty.');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _sheetError = null;
+    });
+
+    try {
+      await ApiClient.instance.createDeliveryPartner(
+        name: name,
+        phone: phone,
+        email: email,
+        password: pass,
+        vehicleType: _vehicleCtrl.text.trim(),
+        vehicleNumber: _vehicleNoCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _sheetError = e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 20,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Add Delivery Partner', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _nameCtrl,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: 'Full Name *'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _phoneCtrl,
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: 'Phone Number *'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Email (optional)',
+                hintText: 'Leave empty if no email',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _passCtrl,
+              obscureText: _obscurePassword,
+              textInputAction: TextInputAction.next,
+              decoration: InputDecoration(
+                labelText: 'Login Password *',
+                suffixIcon: IconButton(
+                  icon: Icon(_obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: TextField(controller: _vehicleCtrl, decoration: const InputDecoration(labelText: 'Vehicle Type'))),
+                const SizedBox(width: 10),
+                Expanded(child: TextField(controller: _vehicleNoCtrl, decoration: const InputDecoration(labelText: 'Vehicle No'))),
+              ],
+            ),
+            if (_sheetError != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFECACA)),
+                ),
+                child: Text(
+                  _sheetError!,
+                  style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
+            ElevatedButton(
+              onPressed: _saving ? null : _submit,
+              child: _saving
+                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
+                  : const Text('Save Partner'),
+            ),
+          ],
+        ),
       ),
     );
   }
