@@ -21,7 +21,7 @@ if (!$result['success']) {
 }
 
 if ($fcmToken !== '' && !empty($result['admin']['id'])) {
-    AdminAuthService::updateFcmToken($conn, (int)$result['admin']['id'], $fcmToken);
+    AdminAuthService::updateFcmToken($conn, (int)$result['admin']['id'], $fcmToken, (string)($result['token'] ?? ''));
 }
 
 adminJsonResponse([

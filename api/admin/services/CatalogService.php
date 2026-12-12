@@ -485,6 +485,16 @@ class CatalogService
         return ['success' => true, 'code' => 200, 'message' => 'Product deleted successfully.'];
     }
 
+    private static function getDeliveryBoysColumns(PDO $conn): array
+    {
+        $cols = [];
+        $stmt = $conn->query("SHOW COLUMNS FROM delivery_boys");
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $cols[strtolower((string)$row['Field'])] = $row;
+        }
+        return $cols;
+    }
+
     public static function createDeliveryBoy(PDO $conn, array $input): array
     {
         $name = trim((string)($input['name'] ?? ''));
@@ -497,21 +507,86 @@ class CatalogService
         if ($name === '' || $phone === '' || $password === '') {
             return ['success' => false, 'code' => 400, 'message' => 'Name, phone, and password are required.'];
         }
+        if (strlen($password) < 4) {
+            return ['success' => false, 'code' => 400, 'message' => 'Password must be at least 4 characters.'];
+        }
         if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return ['success' => false, 'code' => 400, 'message' => 'Invalid email format.'];
         }
 
-        $chk = $conn->prepare("SELECT id FROM delivery_boys WHERE phone = ? OR (? != '' AND email = ?) LIMIT 1");
-        $chk->execute([$phone, $email, $email]);
+        if ($email !== '') {
+            $chk = $conn->prepare("SELECT id FROM delivery_boys WHERE phone = ? OR email = ? LIMIT 1");
+            $chk->execute([$phone, $email]);
+        } else {
+            $chk = $conn->prepare("SELECT id FROM delivery_boys WHERE phone = ? LIMIT 1");
+            $chk->execute([$phone]);
+        }
         if ($chk->fetch()) {
             return ['success' => false, 'code' => 409, 'message' => 'Delivery partner with this phone or email already exists.'];
         }
 
+        $cols = self::getDeliveryBoysColumns($conn);
+        $emailNullable = isset($cols['email']) && strtoupper((string)($cols['email']['Null'] ?? 'NO')) === 'YES';
+
+        if ($email === '' && !$emailNullable && !$conn->inTransaction()) {
+            try {
+                $conn->exec("ALTER TABLE delivery_boys MODIFY COLUMN email VARCHAR(150) NULL");
+                $conn->exec("UPDATE delivery_boys SET email = NULL WHERE email = ''");
+                $emailNullable = true;
+            } catch (\Throwable $e) {
+                $emailNullable = false;
+            }
+        }
+
+        if ($email !== '') {
+            $dbEmail = $email;
+        } elseif ($emailNullable) {
+            $dbEmail = null;
+        } else {
+            $digits = preg_replace('/\D+/', '', $phone) ?: 'user';
+            $dbEmail = 'partner.' . $digits . '.' . substr(bin2hex(random_bytes(3)), 0, 6) . '@mandal-variety.local';
+        }
+
         $hash = password_hash($password, PASSWORD_BCRYPT);
-        $conn->prepare("
-            INSERT INTO delivery_boys (name, email, phone, password, vehicle_type, vehicle_number, is_active, is_available, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 1, 0, NOW(), NOW())
-        ")->execute([$name, $email, $phone, $hash, $vehicleType, $vehicleNumber]);
+
+        $insertData = [
+            'name' => $name,
+            'email' => $dbEmail,
+            'phone' => $phone,
+            'password' => $hash,
+        ];
+        if (array_key_exists('vehicle_type', $cols)) {
+            $insertData['vehicle_type'] = $vehicleType;
+        }
+        if (array_key_exists('vehicle_number', $cols)) {
+            $insertData['vehicle_number'] = $vehicleNumber;
+        }
+        if (array_key_exists('is_active', $cols)) {
+            $insertData['is_active'] = 1;
+        }
+        if (array_key_exists('is_available', $cols)) {
+            $insertData['is_available'] = 0;
+        }
+        $now = date('Y-m-d H:i:s');
+        if (array_key_exists('created_at', $cols)) {
+            $insertData['created_at'] = $now;
+        }
+        if (array_key_exists('updated_at', $cols)) {
+            $insertData['updated_at'] = $now;
+        }
+
+        $fieldList = implode(', ', array_keys($insertData));
+        $placeholders = implode(', ', array_fill(0, count($insertData), '?'));
+
+        try {
+            $conn->prepare("INSERT INTO delivery_boys ($fieldList) VALUES ($placeholders)")
+                ->execute(array_values($insertData));
+        } catch (\PDOException $e) {
+            if ((string)$e->getCode() === '23000') {
+                return ['success' => false, 'code' => 409, 'message' => 'Delivery partner with this phone or email already exists.'];
+            }
+            return ['success' => false, 'code' => 500, 'message' => 'Database error while saving partner: ' . $e->getMessage()];
+        }
 
         return [
             'success' => true,
@@ -548,6 +623,9 @@ class CatalogService
 
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
+            $r['email'] = (string)($r['email'] ?? '');
+            $r['vehicle_type'] = (string)($r['vehicle_type'] ?? '');
+            $r['vehicle_number'] = (string)($r['vehicle_number'] ?? '');
             $r['is_active'] = (int)($r['is_active'] ?? 0) === 1;
             $r['is_available'] = (int)($r['is_available'] ?? 0) === 1;
             $r['active_orders_count'] = (int)($r['active_orders_count'] ?? 0);
@@ -566,7 +644,12 @@ class CatalogService
             return ['success' => false, 'code' => 404, 'message' => 'Delivery partner not found.'];
         }
         $newState = ((int)$row['is_active'] === 1) ? 0 : 1;
-        $conn->prepare("UPDATE delivery_boys SET is_active = ?, updated_at = NOW() WHERE id = ?")->execute([$newState, $deliveryBoyId]);
+        $cols = self::getDeliveryBoysColumns($conn);
+        if (array_key_exists('updated_at', $cols)) {
+            $conn->prepare("UPDATE delivery_boys SET is_active = ?, updated_at = NOW() WHERE id = ?")->execute([$newState, $deliveryBoyId]);
+        } else {
+            $conn->prepare("UPDATE delivery_boys SET is_active = ? WHERE id = ?")->execute([$newState, $deliveryBoyId]);
+        }
         return [
             'success' => true,
             'code' => 200,
