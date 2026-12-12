@@ -443,8 +443,8 @@ if (file_exists(__DIR__ . '/../../admin/includes/fcm_helper.php')) {
             $adminAndroidConfig = [
                 'priority' => 'HIGH',
                 'notification' => [
-                    'channel_id' => 'mandal_new_orders_v1',
-                    'sound' => 'notification_bel',
+                    'channel_id' => 'mandal_new_orders_default',
+                    'sound' => 'default',
                     'notification_priority' => 'PRIORITY_MAX',
                     'default_vibrate_timings' => true,
                     'visibility' => 'PUBLIC',

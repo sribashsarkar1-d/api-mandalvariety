@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:audioplayers/audioplayers.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
@@ -8,9 +7,9 @@ import '../screens/order_detail_screen.dart';
 import '../widgets/new_order_alert_dialog.dart';
 import 'api_client.dart';
 
-const String kOrderChannelId = 'mandal_new_orders_v1';
+const String kOrderChannelId = 'mandal_new_orders_default';
 const String kOrderChannelName = 'New Order Alerts';
-const String kOrderChannelDesc = 'Instant sound and pop-up alerts for new customer orders.';
+const String kOrderChannelDesc = 'Instant default notification and pop-up alerts for new customer orders.';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -20,7 +19,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     }
   } catch (_) {}
 
-  // If FCM message has no notification block (data-only), show local notification with custom bell sound
+  // If FCM message has no notification block (data-only), show local notification with mobile's default sound
   if (message.notification == null && message.data.isNotEmpty) {
     final plugin = FlutterLocalNotificationsPlugin();
     const initSettings = InitializationSettings(
@@ -43,7 +42,6 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
           channelDescription: kOrderChannelDesc,
           importance: Importance.max,
           priority: Priority.max,
-          sound: RawResourceAndroidNotificationSound('notification_bel'),
           playSound: true,
           enableVibration: true,
         ),
@@ -58,7 +56,6 @@ class NotificationService {
   static final NotificationService instance = NotificationService._();
 
   final FlutterLocalNotificationsPlugin _localNotifications = FlutterLocalNotificationsPlugin();
-  final AudioPlayer _audioPlayer = AudioPlayer();
 
   GlobalKey<NavigatorState>? _navigatorKey;
   bool _initialized = false;
@@ -81,12 +78,15 @@ class NotificationService {
       description: kOrderChannelDesc,
       importance: Importance.max,
       playSound: true,
-      sound: RawResourceAndroidNotificationSound('notification_bel'),
       enableVibration: true,
     );
 
     final androidPlugin = _localNotifications.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
+    // Remove previous custom-sound channel so Android uses the fresh default-sound channel
+    try {
+      await androidPlugin?.deleteNotificationChannel('mandal_new_orders_v1');
+    } catch (_) {}
     await androidPlugin?.createNotificationChannel(channel);
     await androidPlugin?.requestNotificationsPermission();
 
@@ -125,7 +125,6 @@ class NotificationService {
     });
 
     FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-      stopBell();
       _navigateFromData(message.data);
     });
 
@@ -148,16 +147,26 @@ class NotificationService {
     } catch (_) {}
   }
 
-  Future<void> playOrderBell() async {
+  Future<void> triggerTestOrderNotification() async {
     try {
-      await _audioPlayer.stop();
-      await _audioPlayer.play(AssetSource('audio/notification_bel.mp3'));
-    } catch (_) {}
-  }
-
-  Future<void> stopBell() async {
-    try {
-      await _audioPlayer.stop();
+      if (_initialized) {
+        await _localNotifications.show(
+          DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          'New Order #TEST-BELL',
+          'Test Order Notification · ₹499.00',
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              kOrderChannelId,
+              kOrderChannelName,
+              channelDescription: kOrderChannelDesc,
+              importance: Importance.max,
+              priority: Priority.max,
+              playSound: true,
+              enableVibration: true,
+            ),
+          ),
+        );
+      }
     } catch (_) {}
   }
 
@@ -169,9 +178,7 @@ class NotificationService {
     final amount = (data['amount'] ?? '0').toString();
     final itemsSummary = (data['items_summary'] ?? message.notification?.body ?? '').toString();
 
-    await playOrderBell();
-
-    // Show system shade notification too
+    // Show system notification using the device's default notification bell sound
     await _localNotifications.show(
       DateTime.now().millisecondsSinceEpoch ~/ 1000,
       message.notification?.title ?? 'New Order #$orderNumber',
@@ -183,7 +190,6 @@ class NotificationService {
           channelDescription: kOrderChannelDesc,
           importance: Importance.max,
           priority: Priority.max,
-          sound: RawResourceAndroidNotificationSound('notification_bel'),
           playSound: true,
           enableVibration: true,
         ),
@@ -225,11 +231,9 @@ class NotificationService {
         amount: amount,
         itemsSummary: itemsSummary,
         onDismiss: () {
-          stopBell();
           Navigator.of(dialogCtx).pop();
         },
         onViewOrder: () {
-          stopBell();
           Navigator.of(dialogCtx).pop();
           if (orderId > 0) {
             _navigatorKey?.currentState?.push(

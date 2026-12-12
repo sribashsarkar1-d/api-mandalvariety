@@ -216,17 +216,17 @@ class MoreScreen extends StatelessWidget {
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.notifications_active_outlined, color: AppTheme.greenPrimary),
-                  title: const Text('Test Order Bell Sound & Alert', style: TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: const Text('Preview new order popup and ringtone'),
+                  title: const Text('Test Order Alert Notification', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Preview mobile default sound and popup'),
                   trailing: const Icon(Icons.play_arrow_rounded, color: AppTheme.greenPrimary),
                   onTap: () {
-                    NotificationService.instance.playOrderBell();
+                    NotificationService.instance.triggerTestOrderNotification();
                     NotificationService.instance.showNewOrderPopup(
                       orderId: 0,
                       orderNumber: 'TEST-BELL',
                       customerName: 'Test Order Notification',
                       amount: '499.00',
-                      itemsSummary: 'Custom notification bell sound & alert preview',
+                      itemsSummary: 'Default mobile notification sound & alert preview',
                     );
                   },
                 ),
