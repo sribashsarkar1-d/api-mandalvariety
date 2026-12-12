@@ -43,7 +43,10 @@ class StoreManagementService
         }
 
         $sub = trim($subDir, '/\\');
-        $uploadDir = __DIR__ . '/../../uploads/' . ($sub !== '' ? $sub . '/' : '');
+        $adminUploadDir = dirname(__DIR__, 3) . '/admin/uploads/';
+        $apiUploadDir = dirname(__DIR__, 2) . '/uploads/';
+        $baseDir = is_dir(dirname(__DIR__, 3) . '/admin') ? $adminUploadDir : $apiUploadDir;
+        $uploadDir = $baseDir . ($sub !== '' ? $sub . '/' : '');
         if (!is_dir($uploadDir) && !mkdir($uploadDir, 0777, true)) {
             return ['success' => false, 'message' => 'Unable to create upload directory.'];
         }

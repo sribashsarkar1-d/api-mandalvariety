@@ -190,7 +190,9 @@ class CatalogService
 
         // Handle uploaded images (either single $_FILES['image'] or multi $_FILES['images'])
         $savedImages = [];
-        $uploadDir = __DIR__ . '/../../uploads/';
+        $adminUploadDir = dirname(__DIR__, 3) . '/admin/uploads/';
+        $apiUploadDir = dirname(__DIR__, 2) . '/uploads/';
+        $uploadDir = is_dir(dirname(__DIR__, 3) . '/admin') ? $adminUploadDir : $apiUploadDir;
         if (!is_dir($uploadDir)) {
             @mkdir($uploadDir, 0777, true);
         }

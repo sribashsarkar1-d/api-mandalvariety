@@ -4,7 +4,7 @@ date_default_timezone_set('Asia/Kolkata');
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Admin-Token, X-Requested-With');
 header('Content-Type: application/json; charset=utf-8');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
@@ -12,11 +12,42 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     exit;
 }
 
-require_once __DIR__ . '/../../admin/includes/config.php';
-require_once __DIR__ . '/../../admin/includes/services/AdminAuthService.php';
-require_once __DIR__ . '/../../admin/includes/services/OrderService.php';
-require_once __DIR__ . '/../../admin/includes/services/CatalogService.php';
-require_once __DIR__ . '/../../admin/includes/services/StoreManagementService.php';
+set_exception_handler(function (Throwable $e): void {
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+    }
+    echo json_encode([
+        'success' => false,
+        'message' => 'Server error: ' . $e->getMessage(),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+});
+
+// Load database config from api/config/database.php first (self-contained for api subdomain),
+// falling back to admin/includes/config.php if available.
+$apiDbConfig = __DIR__ . '/../config/database.php';
+$adminConfig = __DIR__ . '/../../admin/includes/config.php';
+
+if (file_exists($apiDbConfig)) {
+    require_once $apiDbConfig;
+    if (!isset($conn) && isset($pdo) && $pdo instanceof PDO) {
+        $conn = $pdo;
+        $conn->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+        $conn->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+    }
+} elseif (file_exists($adminConfig)) {
+    require_once $adminConfig;
+} else {
+    http_response_code(500);
+    echo json_encode(['success' => false, 'message' => 'Database configuration not found.']);
+    exit;
+}
+
+require_once __DIR__ . '/services/AdminAuthService.php';
+require_once __DIR__ . '/services/OrderService.php';
+require_once __DIR__ . '/services/CatalogService.php';
+require_once __DIR__ . '/services/StoreManagementService.php';
 
 function adminJsonResponse(array $payload, int $status = 200): void
 {
